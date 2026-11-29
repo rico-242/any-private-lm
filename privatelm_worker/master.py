@@ -40,11 +40,33 @@ def choose_worker(bind):
     return endpoint(choice)
 
 
-def serve(args):
-    model = Path(args.model or input("Path to the GGUF file on this computer: ").strip().strip('"')).expanduser().resolve()
+def choose_model(value):
+    model = Path(value.strip().strip('"')).expanduser().resolve()
+    if model.is_dir():
+        models = sorted((p for p in model.iterdir() if p.is_file() and p.suffix.lower() == ".gguf"),
+                        key=lambda p: p.name.lower())
+        if not models:
+            raise ValueError(f"No GGUF files found in {model}")
+        if len(models) == 1:
+            model = models[0]
+            print(f"Selected model: {model}", flush=True)
+        else:
+            for index, path in enumerate(models, 1):
+                print(f"{index}. {path.name}")
+            choice = input("Choose a model number: ").strip()
+            if not choice.isdecimal() or not 1 <= int(choice) <= len(models):
+                raise ValueError("Choose a model number from the list")
+            model = models[int(choice) - 1]
+    if not model.is_file():
+        raise ValueError(f"Model file does not exist: {model}")
     with model.open("rb") as f:
         if f.read(4) != b"GGUF":
             raise ValueError(f"Expected a GGUF model at {model}")
+    return model
+
+
+def serve(args):
+    model = choose_model(args.model or input("Path to the GGUF file or model folder on this computer: "))
     if args.layers < 1 or not 1 <= args.port <= 65535:
         raise ValueError("Specify a positive phone layer count and a valid local HTTP port")
     host, port = endpoint(args.worker) if args.worker else choose_worker(args.bind)
