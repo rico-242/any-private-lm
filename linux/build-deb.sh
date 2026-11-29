@@ -24,7 +24,7 @@ install -Dm755 "$repo/linux/any-private-lm" "$pkg/usr/bin/any-private-lm"
 install -Dm644 "$repo/linux/any-private-lm.desktop" "$pkg/usr/share/applications/any-private-lm.desktop"
 cat > "$pkg/DEBIAN/control" <<'EOF'
 Package: any-private-lm
-Version: 0.3.0-1
+Version: 0.4.0-1
 Architecture: amd64
 Section: net
 Priority: optional
@@ -34,4 +34,4 @@ Description: Desktop inference master for PrivateLM phone clusters
  Loads a desktop GGUF with llama.cpp and offloads layers to phone and computer workers.
 EOF
 chmod 755 "$pkg" "$pkg/DEBIAN"
-dpkg-deb --root-owner-group --build "$pkg" "$out/any-private-lm_0.3.0-1_amd64.deb"
+dpkg-deb --root-owner-group --build "$pkg" "$out/any-private-lm_0.4.0-1_amd64.deb"

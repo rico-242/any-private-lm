@@ -19,7 +19,7 @@ class ModelSelectionTests(unittest.TestCase):
         output = "  RPC0: 192.168.1.2:50052 (123 MiB, 100 MiB free)\n  RPC1: 192.168.1.3:50052 (123 MiB, 100 MiB free)"
         with patch("subprocess.run", return_value=CompletedProcess([], 0, output)):
             self.assertEqual(remote_devices("server", ["192.168.1.2:50052", "192.168.1.3:50052"]),
-                             [("RPC0", "192.168.1.2:50052"), ("RPC1", "192.168.1.3:50052")])
+                             [("RPC0", "192.168.1.2:50052", 100), ("RPC1", "192.168.1.3:50052", 100)])
             with self.assertRaises(ValueError):
                 remote_devices("server", ["192.168.1.4:50052"])
 

@@ -6,9 +6,11 @@ import socket
 import re
 import subprocess
 import sys
+import psutil
 
 from .discovery import connection, lan, scan
 from .runtime import stop
+from .allocation import allocate, block_count
 
 
 def endpoint(text):
@@ -62,8 +64,9 @@ def remote_devices(binary, endpoints):
     result = subprocess.run([binary, "--rpc", ",".join(endpoints), "--list-devices"],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8", errors="replace", timeout=30)
-    devices = re.findall(r"^\s+(RPC\d+): (\S+) \(", result.stdout, re.M)
-    if result.returncode or any(ep not in [host for _, host in devices] for ep in endpoints):
+    devices = [(name, host, int(free)) for name, host, free in
+               re.findall(r"^\s+(RPC\d+): (\S+) \(\d+ MiB, (\d+) MiB free\)", result.stdout, re.M)]
+    if result.returncode or any(ep not in [host for _, host, _ in devices] for ep in endpoints):
         raise ValueError("Could not enumerate RPC devices. Use a b11157 / RPC 7.0.0 worker.\n" + result.stdout)
     return devices
 
@@ -105,14 +108,23 @@ def serve(args):
         except OSError as exc:
             raise ValueError(f"Cannot reach {ep}. Start its worker service and check its LAN address.") from exc
     devices = remote_devices(args.llama_server, endpoints)
-    layers = args.layers if args.layers is not None else len(devices)
-    # Equal endpoint weights, divided among devices exposed by each endpoint.
-    weights = [1 / sum(host == ep for _, host in devices) for _, ep in devices]
+    blocks = block_count(model)
+    master_free = psutil.virtual_memory().available / 2**20
+    layers, weights = allocate(model.stat().st_size / 2**20, blocks, master_free,
+                               [free for _, _, free in devices], args.layers, args.worker_share)
+    print(f"Model has {blocks} transformer layers. Master free RAM: {master_free / 1024:.2f} GiB.")
+    print(f"Plan: {max(0, blocks - layers)} layers on master, {min(layers, blocks)} on workers.")
+    for (name, ep, free), weight in zip(devices, weights):
+        fraction = weight / sum(weights)
+        estimate = model.stat().st_size / 2**30 * min(layers, blocks) / blocks * fraction
+        print(f"  {ep} / {name}: {free / 1024:.2f} GiB free, "
+              f"{fraction:.0%} of remote weights (~{estimate:.2f} GiB model weights).")
+    print("Allocation is estimated. Context, shared tensors and whole-layer rounding affect actual memory.", flush=True)
     print(f"Desktop master: {model}\nWorkers: {', '.join(endpoints)} ({layers} total remote layer(s) requested)"
           f"\nLocal chat and API: http://127.0.0.1:{args.port} (available after loading)"
           "\nPress Ctrl+C to stop.", flush=True)
     cmd = [args.llama_server, "--model", str(model), "--rpc", ",".join(endpoints),
-           "--device", ",".join(name for name, _ in devices),
+           "--device", ",".join(name for name, _, _ in devices),
            "--tensor-split", ",".join(format(w, ".8g") for w in weights),
            "--gpu-layers", str(layers), "--fit", "off", "--ctx-size", "2048",
            "--host", "127.0.0.1", "--port", str(args.port)]

@@ -1,6 +1,6 @@
 # Any Private LM
 
-The desktop launcher opens a GGUF from your computer and runs the inference server. Phone and computer workers receive the weights for its assigned layers over the trusted LAN. You only need the model file on the computer.
+The desktop launcher opens a GGUF from your computer and runs the inference server. Phone and computer workers receive the weights for their assigned layers over the trusted LAN. You only need the model file on the computer.
 
 ## Run the desktop master
 
@@ -8,7 +8,7 @@ The desktop launcher opens a GGUF from your computer and runs the inference serv
 2. Launch **Any Private LM** on the desktop. Enter the local path to your GGUF. Enter worker numbers or LAN IPv4 addresses separated by commas, such as 192.168.1.20:50052,192.168.1.21:50052.
 3. After the terminal reports that the model loaded, open **http://127.0.0.1:8080** on the computer to chat. Keep the terminal open during inference. Ctrl+C stops the master.
 
-The default requests one transformer layer per remote device, divided equally across worker endpoints. To change the total offloaded layers on Linux run `any-private-lm master --model "/path/model.gguf" --worker 192.168.1.20:50052 --layers 4`. The Windows executable takes the same arguments. More layers require more worker RAM and can increase network latency. The local API listens on loopback. A dropped worker connection may require restarting the load.
+The default reads the GGUF layer count and shares layers according to current free memory on the master and each worker. It reserves 30% of master RAM and 25% of worker RAM, with a 10% model-size overhead estimate. To change the total offloaded layers on Linux run `any-private-lm master --model "/path/model.gguf" --worker 192.168.1.20:50052 --layers 4`. The Windows executable takes the same arguments. More layers require more worker RAM and can increase network latency. The local API listens on loopback. A dropped worker connection may require restarting the load.
 
 From a source installation use `privatelm_worker master --llama-server /path/to/b11157/llama-server`. Use an RPC-enabled b11157 build. The Windows and Linux desktop packages bundle it. The sections below describe the optional reverse configuration, where an Android master uses a desktop worker.
 
@@ -91,6 +91,19 @@ For example on Windows:
 .\AnyPrivateLM.exe master --worker 192.168.1.20:50052 --worker 192.168.1.21:50052 --layers 8
 ```
 
-You can also pass both endpoints in one --worker argument, separated by commas. --layers is the **total** offloaded transformer-layer count across all selected remote devices. The remaining layers run on the master CPU. Endpoints receive equal split weights, divided among their exposed devices. Small layer counts or models can leave some workers with no transformer layers after rounding. Inspect the server output to confirm actual allocations.
+You can also pass both endpoints in one --worker argument, separated by commas. --layers is the **total** offloaded transformer-layer count across all selected remote devices. The remaining layers run on the master CPU. Remote devices receive split weights proportional to their currently available memory. Use --worker-share 80 to request 80% of transformer layers on workers, subject to estimated memory budgets. Use --layers for a manual total that bypasses the estimated capacity check. Small layer counts or models can leave some workers with no transformer layers after rounding. Inspect the server output to confirm actual allocations.
 
 A phone uses PrivateLM Worker mode. All workers must be reachable over the trusted LAN and use RPC 7.0.0 / llama.cpp b11157. Allow the worker TCP port through its firewall using the subnet-scoped command printed by the worker. The chat interface is on the master at http://127.0.0.1:8080. Stop the master with Ctrl+C before stopping workers.
+## Memory-based sharing
+
+Launch the master without --layers for automatic sharing. The terminal reports the model layer count, total remote layers, free memory on each device, and estimated remote model-weight allocation. Changing free memory takes effect on the next load.
+
+To request more work on the workers:
+
+```powershell
+.\AnyPrivateLM.exe master --worker 192.168.1.20:50052,192.168.1.21:50052 --worker-share 80
+```
+
+On Linux use any-private-lm with the same arguments. --worker-share and --layers are mutually exclusive. Increasing the share redistributes the fixed model weights. Actual memory varies with context buffers, architecture, and whole-layer rounding. The allocation is an estimate and can fail when an individual layer or a shared tensor is too large.
+
+Each endpoint should represent an independent memory pool. Two CPU workers on the same computer, or integrated GPUs sharing host RAM, can report the same physical memory twice. Select one such worker per pool. Containers must also have enough assigned memory for their share.
