@@ -3,6 +3,7 @@ from contextlib import ExitStack, closing
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import socket
 import sys
 import time
@@ -117,10 +118,10 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(prog="privatelm_worker")
     subs = parser.add_subparsers(dest="command", required=True)
-    master = subs.add_parser("master", help="Load a desktop GGUF with an Android worker")
+    master = subs.add_parser("master", help="Load a desktop GGUF with phone and computer workers")
     master.add_argument("--model", help="Path to the GGUF on this computer")
-    master.add_argument("--worker", help="Phone IPv4[:port]; otherwise discover or enter interactively")
-    master.add_argument("--layers", type=int, default=1, help="Transformer layers to assign to the phone (default 1)")
+    master.add_argument("--worker", action="append", help="Worker IPv4[:port]; repeat or separate with commas")
+    master.add_argument("--layers", type=int, help="Total transformer layers on all workers (default one per remote device)")
     master.add_argument("--bind", help="Local interface address for worker discovery")
     master.add_argument("--port", type=int, default=8080, help="Desktop loopback HTTP port")
     master.add_argument("--llama-server", default="llama-server")
@@ -143,7 +144,7 @@ def main():
         run(parser.parse_args())
     except KeyboardInterrupt:
         return 0
-    except (OSError, ValueError, RuntimeError, Timeout) as exc:
+    except (OSError, ValueError, RuntimeError, Timeout, subprocess.TimeoutExpired) as exc:
         parser.exit(1, f"Worker error: {exc}\n")
 
 

@@ -1,8 +1,9 @@
-"""Load a desktop GGUF and offload transformer layers to an Android worker."""
+"""Load a desktop GGUF and offload layers to phone and computer workers."""
 from contextlib import closing
 from ipaddress import IPv4Address
 from pathlib import Path
 import socket
+import re
 import subprocess
 import sys
 
@@ -20,7 +21,7 @@ def endpoint(text):
 
 
 def choose_worker(bind):
-    print("On the phone, open PrivateLM > Settings > Phone cluster > Worker.")
+    print("Start Worker mode on each phone or run Any Private LM as a worker on each computer.")
     print("Looking for workers on the local network...", flush=True)
     choices = []
     try:
@@ -34,10 +35,37 @@ def choose_worker(bind):
                     print(f"{len(choices)}. {info.name.split('._privatelm')[0]} ({addr})")
     except (OSError, ValueError) as exc:
         print(f"Discovery unavailable: {exc}")
-    choice = input("Choose a worker number or enter the phone's IPv4[:port]: ").strip()
-    if choice.isdecimal() and 1 <= int(choice) <= len(choices):
-        choice = choices[int(choice) - 1]
-    return endpoint(choice)
+    selected = []
+    for choice in input("Enter worker numbers or IPv4[:port] addresses, separated by commas: ").split(","):
+        choice = choice.strip()
+        if choice.isdecimal() and 1 <= int(choice) <= len(choices):
+            choice = choices[int(choice) - 1]
+        host, port = endpoint(choice)
+        selected.append(f"{host}:{port}")
+    return selected
+
+
+def worker_endpoints(values):
+    result = []
+    for value in values:
+        for text in value.split(","):
+            host, port = endpoint(text)
+            normalized = f"{host}:{port}"
+            if normalized not in result:
+                result.append(normalized)
+    if not 1 <= len(result) <= 16:
+        raise ValueError("Choose between 1 and 16 distinct worker endpoints")
+    return result
+
+
+def remote_devices(binary, endpoints):
+    result = subprocess.run([binary, "--rpc", ",".join(endpoints), "--list-devices"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace", timeout=30)
+    devices = re.findall(r"^\s+(RPC\d+): (\S+) \(", result.stdout, re.M)
+    if result.returncode or any(ep not in [host for _, host in devices] for ep in endpoints):
+        raise ValueError("Could not enumerate RPC devices. Use a b11157 / RPC 7.0.0 worker.\n" + result.stdout)
+    return devices
 
 
 def choose_model(value):
@@ -67,19 +95,26 @@ def choose_model(value):
 
 def serve(args):
     model = choose_model(args.model or input("Path to the GGUF file or model folder on this computer: "))
-    if args.layers < 1 or not 1 <= args.port <= 65535:
-        raise ValueError("Specify a positive phone layer count and a valid local HTTP port")
-    host, port = endpoint(args.worker) if args.worker else choose_worker(args.bind)
-    try:
-        with socket.create_connection((host, port), timeout=3):
-            pass
-    except OSError as exc:
-        raise ValueError(f"Cannot reach {host}:{port}. Check the phone's Worker mode and LAN address.") from exc
-    print(f"Desktop master: {model}\nPhone worker: {host}:{port} ({args.layers} layer(s) requested)"
+    if (args.layers is not None and args.layers < 1) or not 1 <= args.port <= 65535:
+        raise ValueError("Specify a positive remote layer count and a valid local HTTP port")
+    endpoints = worker_endpoints(args.worker or choose_worker(args.bind))
+    for ep in endpoints:
+        try:
+            with socket.create_connection(endpoint(ep), timeout=3):
+                pass
+        except OSError as exc:
+            raise ValueError(f"Cannot reach {ep}. Start its worker service and check its LAN address.") from exc
+    devices = remote_devices(args.llama_server, endpoints)
+    layers = args.layers if args.layers is not None else len(devices)
+    # Equal endpoint weights, divided among devices exposed by each endpoint.
+    weights = [1 / sum(host == ep for _, host in devices) for _, ep in devices]
+    print(f"Desktop master: {model}\nWorkers: {', '.join(endpoints)} ({layers} total remote layer(s) requested)"
           f"\nLocal chat and API: http://127.0.0.1:{args.port} (available after loading)"
           "\nPress Ctrl+C to stop.", flush=True)
-    cmd = [args.llama_server, "--model", str(model), "--rpc", f"{host}:{port}", "--device", "RPC0",
-           "--gpu-layers", str(args.layers), "--fit", "off", "--ctx-size", "2048",
+    cmd = [args.llama_server, "--model", str(model), "--rpc", ",".join(endpoints),
+           "--device", ",".join(name for name, _ in devices),
+           "--tensor-split", ",".join(format(w, ".8g") for w in weights),
+           "--gpu-layers", str(layers), "--fit", "off", "--ctx-size", "2048",
            "--host", "127.0.0.1", "--port", str(args.port)]
     proc = subprocess.Popen(cmd)
     try:

@@ -10,7 +10,10 @@ from privatelm_worker.__main__ import main
 
 desktop = sys.argv[1:] == ["--desktop"]
 if desktop or len(sys.argv) == 1:
-    sys.argv[1:] = ["master"]
+    print("1. Master - load a model and connect to workers")
+    print("2. Worker - share this computer's CPU")
+    choice = input("Choose a mode [1]: ").strip()
+    sys.argv[1:] = ["run", "--device", "CPU"] if choice == "2" else ["master"]
 if sys.argv[1] == "master" and not any(a.split("=")[0] == "--llama-server" for a in sys.argv):
     sys.argv.extend(["--llama-server", str(app / "rpc/llama-server")])
 if sys.argv[1] in {"run", "list"} and not any(

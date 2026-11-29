@@ -3,10 +3,26 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from privatelm_worker.master import choose_model
+from privatelm_worker.master import choose_model, worker_endpoints, remote_devices
 
 
 class ModelSelectionTests(unittest.TestCase):
+    def test_multiple_worker_addresses(self):
+        self.assertEqual(worker_endpoints(["192.168.1.2,192.168.1.3:50053", "192.168.1.2:50052"]),
+                         ["192.168.1.2:50052", "192.168.1.3:50053"])
+        for invalid in ["", "localhost", "192.168.1.3:0"]:
+            with self.assertRaises(ValueError):
+                worker_endpoints([invalid])
+
+    def test_rpc_device_enumeration(self):
+        from subprocess import CompletedProcess
+        output = "  RPC0: 192.168.1.2:50052 (123 MiB, 100 MiB free)\n  RPC1: 192.168.1.3:50052 (123 MiB, 100 MiB free)"
+        with patch("subprocess.run", return_value=CompletedProcess([], 0, output)):
+            self.assertEqual(remote_devices("server", ["192.168.1.2:50052", "192.168.1.3:50052"]),
+                             [("RPC0", "192.168.1.2:50052"), ("RPC1", "192.168.1.3:50052")])
+            with self.assertRaises(ValueError):
+                remote_devices("server", ["192.168.1.4:50052"])
+
     def test_directory_with_one_model(self):
         with tempfile.TemporaryDirectory() as folder:
             model = Path(folder) / "test.gguf"

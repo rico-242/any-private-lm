@@ -1,14 +1,14 @@
 # Any Private LM
 
-The desktop launcher opens a GGUF from your computer and runs the inference server. An Android phone in PrivateLM Worker mode receives the weights for its assigned layers over the trusted LAN. You only need the model file on the computer.
+The desktop launcher opens a GGUF from your computer and runs the inference server. Phone and computer workers receive the weights for its assigned layers over the trusted LAN. You only need the model file on the computer.
 
 ## Run the desktop master
 
 1. Put the phone and desktop on the same trusted LAN. In Android PrivateLM choose **Settings → Phone cluster → Worker**. Leave the worker running.
-2. Launch **Any Private LM** on the desktop. Enter the local path to your GGUF. Choose the phone from the discovery list or enter the address shown on its Worker screen, including its port.
+2. Launch **Any Private LM** on the desktop. Enter the local path to your GGUF. Enter worker numbers or LAN IPv4 addresses separated by commas, such as 192.168.1.20:50052,192.168.1.21:50052.
 3. After the terminal reports that the model loaded, open **http://127.0.0.1:8080** on the computer to chat. Keep the terminal open during inference. Ctrl+C stops the master.
 
-The default is one transformer layer on the phone. To change the split on Linux run `any-private-lm master --model "/path/model.gguf" --worker 192.168.1.20:50052 --layers 4`. The Windows executable takes the same arguments. More layers require more phone RAM and can increase network latency. The local API listens on loopback. A dropped phone connection may require restarting the load.
+The default requests one transformer layer per remote device, divided equally across worker endpoints. To change the total offloaded layers on Linux run `any-private-lm master --model "/path/model.gguf" --worker 192.168.1.20:50052 --layers 4`. The Windows executable takes the same arguments. More layers require more worker RAM and can increase network latency. The local API listens on loopback. A dropped worker connection may require restarting the load.
 
 From a source installation use `privatelm_worker master --llama-server /path/to/b11157/llama-server`. Use an RPC-enabled b11157 build. The Windows and Linux desktop packages bundle it. The sections below describe the optional reverse configuration, where an Android master uses a desktop worker.
 
@@ -78,3 +78,19 @@ The default IPv4 follows the local routing table and supports Ethernet and Wi-Fi
 6. Stop with Ctrl+C. Run scan again and confirm the desktop instance disappears. Restart and verify its id stays the same.
 
 Run unit tests from desktop with `python -m unittest discover -s tests -v`. The discovery module exposes service, connection and scan. The planner module exposes plan, returning master-first assigned MiB in caller order.
+
+## Connect multiple computers and phones
+
+On each Windows computer, open Any Private LM and choose **2. Worker**. It prints the LAN IP and port to enter on the master. On Linux, the applications-menu launcher offers the same choice. Computers use the packaged b11157 RPC CPU server. The default port is 50052.
+
+On the master computer, choose **1. Master**, select the GGUF, then enter the workers as a comma-separated list. Worker computers only need the app. The master reads the GGUF and transfers the assigned tensors.
+
+For example on Windows:
+
+```powershell
+.\AnyPrivateLM.exe master --worker 192.168.1.20:50052 --worker 192.168.1.21:50052 --layers 8
+```
+
+You can also pass both endpoints in one --worker argument, separated by commas. --layers is the **total** offloaded transformer-layer count across all selected remote devices. The remaining layers run on the master CPU. Endpoints receive equal split weights, divided among their exposed devices. Small layer counts or models can leave some workers with no transformer layers after rounding. Inspect the server output to confirm actual allocations.
+
+A phone uses PrivateLM Worker mode. All workers must be reachable over the trusted LAN and use RPC 7.0.0 / llama.cpp b11157. Allow the worker TCP port through its firewall using the subnet-scoped command printed by the worker. The chat interface is on the master at http://127.0.0.1:8080. Stop the master with Ctrl+C before stopping workers.
