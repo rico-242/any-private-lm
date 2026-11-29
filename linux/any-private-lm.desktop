@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Any Private LM
+Comment=Load a desktop GGUF and share inference with an Android worker
+Exec=any-private-lm --desktop
+TryExec=any-private-lm
+Icon=network-workgroup
+Terminal=true
+Categories=Network;Utility;

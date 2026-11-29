@@ -1,0 +1,25 @@
+#!/usr/bin/python3
+"""Desktop and terminal entry point for the Debian package."""
+import os
+from pathlib import Path
+import sys
+
+app = Path(__file__).resolve().parent.parent / "lib/any-private-lm"
+sys.path.insert(0, str(app))
+from privatelm_worker.__main__ import main
+
+desktop = sys.argv[1:] == ["--desktop"]
+if desktop or len(sys.argv) == 1:
+    sys.argv[1:] = ["master"]
+if sys.argv[1] == "master" and not any(a.split("=")[0] == "--llama-server" for a in sys.argv):
+    sys.argv.extend(["--llama-server", str(app / "rpc/llama-server")])
+if sys.argv[1] in {"run", "list"} and not any(
+    arg == "--rpc-server" or arg.startswith("--rpc-server=") for arg in sys.argv
+):
+    sys.argv.extend(["--rpc-server", str(app / "rpc/ggml-rpc-server")])
+try:
+    sys.exit(main())
+except SystemExit as exc:
+    if desktop and exc.code and os.isatty(0):
+        input("Press Enter to close.")
+    raise

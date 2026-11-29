@@ -1,6 +1,16 @@
-# PrivateLM desktop worker
+# Any Private LM
 
-Share a Windows, Linux or macOS device with an Android PrivateLM master. The phone owns the GGUF file. Each selected backend gets its own RPC process, address, DNS-SD entry and pairing code. See [NOTES.md](NOTES.md) for the Android source audit.
+The desktop launcher opens a GGUF from your computer and runs the inference server. An Android phone in PrivateLM Worker mode receives the weights for its assigned layers over the trusted LAN. You only need the model file on the computer.
+
+## Run the desktop master
+
+1. Put the phone and desktop on the same trusted LAN. In Android PrivateLM choose **Settings → Phone cluster → Worker**. Leave the worker running.
+2. Launch **Any Private LM** on the desktop. Enter the local path to your GGUF. Choose the phone from the discovery list or enter the address shown on its Worker screen, including its port.
+3. After the terminal reports that the model loaded, open **http://127.0.0.1:8080** on the computer to chat. Keep the terminal open during inference. Ctrl+C stops the master.
+
+The default is one transformer layer on the phone. To change the split on Linux run `any-private-lm master --model "/path/model.gguf" --worker 192.168.1.20:50052 --layers 4`. The Windows executable takes the same arguments. More layers require more phone RAM and can increase network latency. The local API listens on loopback. A dropped phone connection may require restarting the load.
+
+From a source installation use `privatelm_worker master --llama-server /path/to/b11157/llama-server`. Use an RPC-enabled b11157 build. The Windows and Linux desktop packages bundle it. The sections below describe the optional reverse configuration, where an Android master uses a desktop worker.
 
 ## Install
 

@@ -40,6 +40,9 @@ def pairing(worker):
 
 
 def run(args):
+    if args.command == "master":
+        from .master import serve
+        return serve(args)
     if args.command == "scan":
         address, _ = lan(args.bind)
         with closing(connection(address)) as zc:
@@ -114,6 +117,13 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(prog="privatelm_worker")
     subs = parser.add_subparsers(dest="command", required=True)
+    master = subs.add_parser("master", help="Load a desktop GGUF with an Android worker")
+    master.add_argument("--model", help="Path to the GGUF on this computer")
+    master.add_argument("--worker", help="Phone IPv4[:port]; otherwise discover or enter interactively")
+    master.add_argument("--layers", type=int, default=1, help="Transformer layers to assign to the phone (default 1)")
+    master.add_argument("--bind", help="Local interface address for worker discovery")
+    master.add_argument("--port", type=int, default=8080, help="Desktop loopback HTTP port")
+    master.add_argument("--llama-server", default="llama-server")
     scanner = subs.add_parser("scan")
     scanner.add_argument("--seconds", type=float, default=4)
     scanner.add_argument("--bind")
